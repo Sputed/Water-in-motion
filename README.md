@@ -1,5 +1,7 @@
 # Water, in Motion
 
+# Download the Water, in motion.html file, and open it inside your browser
+
 An interactive, browser-based fluid physics playground and educational guide exploring real-time fluid dynamics, solvers, and wave mechanics.
 
 ## 🌊 Overview
