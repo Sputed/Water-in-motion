@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Water, in motion</title>
+<meta name="claude:search" content="An interactive 3D water physics page. A rotatable tank of rippling water you can disturb with the pointer, with a floating block whose density you control, plus small demos of pressure with depth and wave speed. Resembles a physics explorable or science explainer.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,700&display=swap">
+<style>
+:root{--bg:#eef6f6;--ink:#0b2b33;--mute:#4d6b72;--deep:#0e5a6b;--wave:#1d9bb5;--foam:#ffffff;--line:#bfd8dc;--sim:#cfe6e9;--sim2:#f3fbfb;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#071c22;--ink:#e3f2f4;--mute:#8fb0b7;--deep:#5cc3d8;--wave:#2aa7c2;--foam:#0d2f38;--line:#1d4753;--sim:#0a2830;--sim2:#123a45}}
+:root[data-theme="dark"]{--bg:#071c22;--ink:#e3f2f4;--mute:#8fb0b7;--deep:#5cc3d8;--wave:#2aa7c2;--foam:#0d2f38;--line:#1d4753;--sim:#0a2830;--sim2:#123a45}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 1.05rem/1.6 "Bricolage Grotesque",system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:0 20px 60px}
+h1{font-size:clamp(2.6rem,9vw,5.6rem);line-height:.95;letter-spacing:-.03em;margin:.5em 0 .2em;font-weight:700}
+h2{font-size:1.7rem;margin:0 0 .3em;letter-spacing:-.01em}
+p{max-width:62ch;margin:.4em 0 1em}
+.lede{color:var(--mute);font-size:1.2rem}
+.sim{border-radius:18px;overflow:hidden;background:linear-gradient(var(--sim2),var(--sim));border:1px solid var(--line);touch-action:none}
+canvas{display:block;width:100%;height:auto}
+.ctl{display:flex;flex-wrap:wrap;gap:8px 22px;align-items:center;padding:12px 4px;color:var(--mute);font-size:.95rem}
+label{display:flex;align-items:center;gap:10px}
+input[type=range]{accent-color:var(--wave);width:150px}
+button{font:inherit;background:var(--deep);color:var(--bg);border:0;border-radius:999px;padding:6px 16px;cursor:pointer}
+button[aria-pressed=true]{outline:3px solid var(--wave);outline-offset:2px}
+button:focus-visible,input:focus-visible{outline:3px solid var(--wave);outline-offset:2px}
+section{padding:44px 0 8px;border-top:1px solid var(--line);margin-top:40px}
+.demo{display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:center}
+@media(max-width:720px){.demo{grid-template-columns:1fr}}
+.panel{background:var(--foam);border:1px solid var(--line);border-radius:14px;padding:16px}
+.big{font-size:2.4rem;font-weight:700;color:var(--deep);line-height:1}
+.eq{color:var(--mute);font-size:.95rem}
+svg{width:100%;height:auto;display:block}
+table{border-collapse:collapse;width:100%;font-size:.95rem;margin-top:6px}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}a{color:var(--deep)}.tw{overflow-x:auto}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Water, in motion</h1>
+<p class="lede">Water is just molecules that stay close but never lock in place. That one fact gives us pressure, waves and floating. Disturb the tank below and turn it around.</p>
+<div class="sim"><canvas id="tank" width="960" height="500" aria-label="Interactive 3D water tank. Drag on the water to make ripples."></canvas></div>
+<div class="ctl">
+<label>View <input id="view" type="range" min="0" max="360" value="35"></label>
+<label>Ripple life <input id="life" type="range" min="0" max="100" value="60"></label>
+<label>Block density <input id="den2" type="range" min="100" max="1400" step="10" value="600"><b id="dn2"></b></label>
+<button id="rain" aria-pressed="false">Rain</button>
+<button id="splash">Drop a splash</button>
+<button id="look" aria-pressed="false">Modern look</button>
+</div>
+<p class="eq">Drag across the water to push it. The block floats or sinks depending on its density. Fast-moving crests throw off droplets that fall back and splash.</p>
+</header>
+
+<section>
+<h2>Solver lab</h2>
+<p>Three methods from the open-source fluid world, rewritten from scratch and running together on one canvas. Drag across it, and switch layers on or off.</p>
+<div class='sim'><canvas id='lab' width='640' height='360' aria-label='Interactive fluid solver. Drag to stir.'></canvas></div>
+<div class='ctl' id='tabs'><button data-s='lbm' aria-pressed='true'>Lattice Boltzmann</button><button data-s='stam' aria-pressed='true'>Stable fluids</button><button data-s='part' aria-pressed='true'>Particles</button><button id='lreset'>Reset</button></div>
+<p class='eq' id='lnote'></p>
+<div class='tw'><table>
+<tr><th>Library</th><th>What it is</th><th>In this page</th></tr>
+<tr><td><a href='https://github.com/InteractiveComputerGraphics/SPlisHSPlasH'>SPlisHSPlasH</a></td><td>C++ particle (SPH) fluids for graphics</td><td>The Particles layer uses position-based particles, one of the methods it offers.</td></tr>
+<tr><td><a href='https://google.github.io/liquidfun/'>LiquidFun</a></td><td>Google’s 2D particle fluids on Box2D</td><td>The Particles layer shows the same idea at small scale.</td></tr>
+<tr><td><a href='https://github.com/rlguy/Blender-FLIP-Fluids'>Blender FLIP Fluids</a></td><td>Liquid simulation add-on for Blender</td><td>Not included. It needs a grid-and-particle solver and offline rendering.</td></tr>
+<tr><td><a href='https://github.com/ProjectPhysX/FluidX3D'>FluidX3D</a></td><td>GPU lattice Boltzmann solver</td><td>The Lattice Boltzmann layer, running on the CPU in 2D.</td></tr>
+<tr><td><a href='https://www.openfoam.com/'>OpenFOAM</a></td><td>Finite-volume engineering CFD</td><td>The Stable fluids layer solves a pressure equation each step, the same core idea, as a toy.</td></tr>
+<tr><td>SU2</td><td>Compressible flow and shape optimization</td><td>Not included. Compressible aerodynamics is a different problem.</td></tr>
+<tr><td><a href='https://topaz1008.github.io/canvas-fluid-solver/'>Canvas Fluid Solver</a></td><td>Stam’s fluid method in JavaScript</td><td>The Stable fluids layer uses the same method, in my own code.</td></tr>
+<tr><td><a href='https://michaelstrauss.dev/flow/'>Flow</a></td><td>Real-time SPH library in C++</td><td>Not included separately. The Particles layer covers the particle idea.</td></tr>
+<tr><td><a href='https://github.com/NVIDIA-Omniverse/PhysX'>PhysX</a></td><td>NVIDIA’s open-source physics SDK for rigid bodies and more</td><td>Not included. Its C++ code can’t load here. The floating block in the solver-driven 3D water uses a small rigid-body solver I wrote, with buoyancy at its four corners.</td></tr>
+</table></div>
+</section>
+
+<section>
+<h2>Two more solvers</h2>
+<p>On the left, a stable-fluids solver running on your graphics card. On the right, a material point method (MLS-MPM), a hybrid of particles and a grid. Drag across either one.</p>
+<div class='demo'>
+<div class='sim'><canvas id='gpu' width='480' height='360' aria-label='GPU stable fluids. Drag to stir the dye.'></canvas></div>
+<div class='sim'><canvas id='mpm' width='480' height='360' aria-label='MLS-MPM water. Drag to push the water.'></canvas></div>
+</div>
+</section>
+
+<section>
+<h2>Solver-driven 3D water</h2>
+<p>This 3D surface has no wave grid of its own. Its height comes from the Lattice Boltzmann solver’s density and its colour from the stable-fluids dye, the same fields as the solver lab above. There are no particles. Drag on the water to stir both solvers at once.</p>
+<div class='sim'><canvas id='mix' width='800' height='450' aria-label='3D water driven by the fluid solvers. Drag to stir.'></canvas></div>
+<div class='ctl'><label>View <input id='mview' type='range' min='0' max='360' value='20'></label><span>The block is a small rigid body with buoyancy at its four corners. Its density follows the slider in the first tank.</span></div>
+</section>
+
+<section>
+<h2>The math under the water</h2>
+<div class="demo">
+<div>
+<p>Real-time web fluids approximate the incompressible Navier–Stokes equations. Each term gets solved in turn every frame, which is called operator splitting (Jos Stam’s Stable Fluids).</p>
+<ol>
+<li>Add forces: gravity and your drag go straight into the velocity.</li>
+<li>Advect: trace each point backward along the flow and read the old value there. This stays stable at any frame rate.</li>
+<li>Diffuse: smooth the velocity by viscosity. Low-viscosity water often skips it.</li>
+<li>Project: solve a pressure equation, then subtract its gradient so the fluid can’t be squeezed.</li>
+</ol>
+</div>
+<div class="panel eq" style="font-family:ui-monospace,monospace;line-height:1.7">∂u/∂t + (u·∇)u = −(1/ρ)∇p + ν∇²u + f<br>∇·u = 0<br><br>u velocity · ρ density · p pressure<br>ν viscosity · f external forces</div>
+</div>
+<div class="tw"><table>
+<tr><th>Method</th><th>Best for</th><th>Main cost</th></tr>
+<tr><td>Grid (Stable Fluids)</td><td>Ripples, smoke, swirling dye</td><td>The pressure solve</td></tr>
+<tr><td>SPH particles</td><td>Splashing, pouring, droplets</td><td>Finding neighbours</td></tr>
+<tr><td>PIC / FLIP / MLS-MPM</td><td>Detailed 3D splashes</td><td>Moving data between particles and grid</td></tr>
+</table></div>
+<p>The 3D tank pairs a grid with particles: the surface is a wave grid, and when it moves fast it flings off droplet particles that fall back and push the grid down where they land. That is a simplified hybrid in the spirit of FLIP, not true FLIP or SPH. For full versions, look at <a href="https://github.com/PavelDoGreat/WebGL-Fluid-Simulation">PavelDoGreat’s WebGL-Fluid-Simulation</a> for grids, and WebGPU projects such as jeantimex/fluid and matsuoka-601/Splash for particles. I haven’t checked those other repositories myself.</p>
+</section>
+
+<section>
+<h2>Pressure grows with depth</h2>
+<div class="demo">
+<p>Every layer of water carries the weight of the layers above it, so pressure rises in a straight line as you go down. About every 10 metres adds one more atmosphere.</p>
+<div class="panel">
+<label>Depth <input id="depth" type="range" min="0" max="100" value="10"><b id="dv">10 m</b></label>
+<div class="big" id="pv">2.0 atm</div>
+<div class="eq">P = P₀ + ρ g h, with ρ = 1000 kg/m³ and g = 9.81 m/s²</div>
+</div>
+</div>
+</section>
+
+<section>
+<h2>Waves travel at a speed set by their length</h2>
+<div class="demo">
+<p>In deep water, long waves outrun short ones, because gravity is the restoring force. Slide the wavelength and watch the same energy move faster or slower.</p>
+<div class="panel">
+<canvas id="wave" width="480" height="150" aria-label="Animated water wave"></canvas>
+<label>Wavelength <input id="wl" type="range" min="1" max="100" value="30"><b id="wv"></b></label>
+<div class="eq">c = √(g λ / 2π)</div>
+</div>
+</div>
+</section>
+
+<section>
+<h2>Floating is a density contest</h2>
+<div class="demo">
+<p>An object sinks until it has pushed aside its own weight in water. The fraction below the surface equals its density divided by water’s. Past 1000 kg/m³ it simply sinks. This slider drives the block in the tank above too.</p>
+<div class="panel">
+<svg viewBox="0 0 300 170" aria-label="Block floating in water"><rect x="0" y="80" width="300" height="90" fill="var(--wave)" opacity=".35"/><rect id="blk" x="110" y="50" width="80" height="60" rx="4" fill="var(--deep)"/><line x1="0" y1="80" x2="300" y2="80" stroke="var(--wave)" stroke-width="2"/></svg>
+<label>Block density <input id="den" type="range" min="100" max="1400" step="10" value="600"><b id="dnv"></b></label>
+<div class="eq" id="bv"></div>
+</div>
+</div>
+</section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+const $=id=>document.getElementById(id);
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+let density=600;
+// ---- 3D tank
+const cv=$('tank'),W=cv.width,H=cv.height;
+try{
+const rd=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});
+rd.setSize(W,H,false);rd.setPixelRatio(Math.min(devicePixelRatio,2));
+const sc=new THREE.Scene(),cam=new THREE.PerspectiveCamera(40,W/H,.1,100);
+sc.add(new THREE.AmbientLight(0xffffff,.55));
+const sun=new THREE.DirectionalLight(0xffffff,.9);sun.position.set(5,10,4);sc.add(sun);
+const G=64,S=10,N1=G+1;
+const geo=new THREE.PlaneGeometry(S,S,G,G),pos=geo.attributes.position;
+const wcol=new THREE.Color(css('--wave'));
+const wmat=new THREE.ShaderMaterial({transparent:true,side:THREE.DoubleSide,uniforms:{t:{value:0},mode:{value:0}},
+vertexShader:'varying vec3 vW,vN;void main(){vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;vN=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*viewMatrix*w;}',
+fragmentShader:'varying vec3 vW,vN;uniform float t,mode;void main(){vec3 N=normalize(vN);vec2 p=vW.xz;'+
+'vec2 a=vec2(sin(p.x*3.1+t*.9)+sin(p.y*2.3-t*.7),cos(p.y*3.7+t*.8)+cos(p.x*2.9-t*.6))*.035;'+
+'vec2 b=vec2(sin(p.x*7.3-t*1.4+p.y*1.7),cos(p.y*6.1+t*1.2-p.x*2.1))*.02;'+
+'N=normalize(N+vec3(a.x+b.x,0.,a.y+b.y)*mix(1.6,1.,mode));'+
+'vec3 V=normalize(cameraPosition-vW);float nv=max(dot(N,V),0.);float fr=pow(1.-nv,mix(2.5,4.,mode));'+
+'vec3 R=reflect(-V,N);vec3 sky=mix(vec3(.45,.6,.75),vec3(.45,.72,1.),mode);vec3 hor=mix(vec3(.6,.68,.64),vec3(.85,.93,.97),mode);'+
+'vec3 refl=mix(hor,sky,clamp(R.y*1.5,0.,1.));'+
+'vec3 shallow=mix(vec3(.18,.45,.42),vec3(.1,.5,.62),mode);vec3 deep=mix(vec3(.04,.22,.24),vec3(.01,.12,.3),mode);'+
+'vec3 refr=mix(deep,shallow,nv);'+
+'vec3 col=mix(refr,refl,clamp(fr+.08,0.,1.));'+
+'vec3 L=normalize(vec3(.5,1.,.4));col+=vec3(1.,.95,.85)*pow(max(dot(R,L),0.),mix(60.,220.,mode))*mix(.5,1.2,mode);'+
+'float foam=smoothstep(.22,.55,vW.y)*mode;col=mix(col,vec3(1.),foam*.7);'+
+'gl_FragColor=vec4(col,mix(.92,.86,mode));}'});
+const wm=new THREE.Mesh(geo,wmat);
+wm.rotation.x=-Math.PI/2;sc.add(wm);
+const body=new THREE.Mesh(new THREE.BoxGeometry(S,3,S),new THREE.MeshPhongMaterial({color:wcol,transparent:true,opacity:.28}));
+body.position.y=-1.55;sc.add(body);
+const edges=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(S,3.2,S)),new THREE.LineBasicMaterial({color:new THREE.Color(css('--deep'))}));
+edges.position.y=-1.5;sc.add(edges);
+const bx=new THREE.Mesh(new THREE.BoxGeometry(1.4,1.4,1.4),new THREE.MeshPhongMaterial({color:0xd98b3a}));
+bx.position.set(1.8,.7,.6);sc.add(bx);
+const h=new Float32Array(N1*N1),v=new Float32Array(N1*N1);
+const ND=500,dpos=new Float32Array(ND*3),dvel=new Float32Array(ND*3),dact=new Uint8Array(ND);for(let i=0;i<ND;i++)dpos[i*3+1]=-50;
+const dg=new THREE.BufferGeometry();dg.setAttribute('position',new THREE.BufferAttribute(dpos,3));
+const dm=new THREE.Points(dg,new THREE.PointsMaterial({color:0xffffff,size:.14,transparent:true,opacity:.9}));dm.frustumCulled=false;sc.add(dm);let dn=0;
+function drops(){
+for(let n=0;n<30;n++){const c=1+Math.random()*(G-2)|0,r=1+Math.random()*(G-2)|0,i=r*N1+c;if(v[i]>.1){const k=dn*3;dpos[k]=(c/G-.5)*S;dpos[k+1]=h[i]+.05;dpos[k+2]=(r/G-.5)*S;dvel[k]=Math.random()-.5;dvel[k+1]=2+v[i]*18;dvel[k+2]=Math.random()-.5;dact[dn]=1;dn=(dn+1)%ND}}
+for(let d=0;d<ND;d++){if(!dact[d])continue;const k=d*3;dvel[k+1]-=14/60;dpos[k]+=dvel[k]/60;dpos[k+1]+=dvel[k+1]/60;dpos[k+2]+=dvel[k+2]/60;
+const c=Math.round((dpos[k]/S+.5)*G),r=Math.round((dpos[k+2]/S+.5)*G);
+if(c<1||c>G-1||r<1||r>G-1){dact[d]=0;dpos[k+1]=-50;continue}
+const i=r*N1+c;if(dpos[k+1]<h[i]){v[i]-=.06;dact[d]=0;dpos[k+1]=-50}}
+dg.attributes.position.needsUpdate=true}
+let life=.98+.6*.019,az=35*Math.PI/180,rain=false,down=false,fr=0,by=.7;
+const ray=new THREE.Raycaster(),mp=new THREE.Vector2();
+function poke(x,z,a,r){const c0=Math.round((x/S+.5)*G),r0=Math.round((.5+z/S)*G);
+for(let j=-r;j<=r;j++)for(let i=-r;i<=r;i++){const c=c0+i,rw=r0+j;if(c<1||rw<1||c>G-1||rw>G-1)continue;v[rw*N1+c]+=a*Math.exp(-(i*i+j*j)/(r*r*.5))}}
+function hit(e){const b=cv.getBoundingClientRect();mp.set(((e.clientX-b.left)/b.width)*2-1,-((e.clientY-b.top)/b.height)*2+1);ray.setFromCamera(mp,cam);const q=ray.intersectObject(wm)[0];if(q)poke(q.point.x,q.point.z,.35,2)}
+cv.onpointerdown=e=>{down=true;cv.setPointerCapture(e.pointerId);hit(e)};
+cv.onpointermove=e=>{if(down)hit(e)};
+cv.onpointerup=cv.onpointercancel=()=>down=false;
+$('view').oninput=e=>az=e.target.value*Math.PI/180;
+$('life').oninput=e=>life=.98+e.target.value/100*.019;
+$('splash').onclick=()=>poke((Math.random()-.5)*5,(Math.random()-.5)*5,-2.2,4);
+$('rain').onclick=e=>{rain=!rain;e.target.setAttribute('aria-pressed',rain)};
+$('look').onclick=e=>{const m=wmat.uniforms.mode.value?0:1;wmat.uniforms.mode.value=m;e.target.setAttribute('aria-pressed',!!m);e.target.textContent=m?'Source-style look':'Modern look'};
+$('den2').oninput=e=>setDen(+e.target.value);
+function sample(x,z){const c=Math.round((x/S+.5)*G),r=Math.round((.5+z/S)*G);return h[r*N1+c]}
+function frame(){
+fr++;wmat.uniforms.t.value=fr/60;if(rain&&fr%7===0)poke((Math.random()-.5)*8.5,(Math.random()-.5)*8.5,.9,1);
+for(let r=1;r<G;r++)for(let c=1;c<G;c++){const i=r*N1+c;v[i]+=((h[i-1]+h[i+1]+h[i-N1]+h[i+N1])/4-h[i])*.9}
+for(let r=1;r<G;r++)for(let c=1;c<G;c++){const i=r*N1+c;v[i]*=life;h[i]+=v[i]}
+for(let i=0;i<h.length;i++)pos.setZ(i,h[i]);drops();
+pos.needsUpdate=true;geo.computeVertexNormals();
+const f=Math.min(1,density/1000),tgt=density>=1000?-2.3:.7-1.4*f;
+by+=(tgt-by)*.06;
+const sx=1.8,sz=.6,wob=density>=1000?0:sample(sx,sz)*.9;
+bx.position.y=by+wob;bx.rotation.y+=.004;
+const R=15;cam.position.set(Math.sin(az)*R,7.5,Math.cos(az)*R);cam.lookAt(0,-.8,0);
+rd.render(sc,cam);requestAnimationFrame(frame)}
+frame();
+}catch(err){cv.style.display='none';const m=document.createElement('p');m.textContent='3D needs WebGL, which this browser has turned off.';m.style.padding='20px';cv.parentNode.appendChild(m)}
+// ---- Solver lab
+const lc=$('lab'),lx=lc.getContext('2d'),LW=lc.width,LH=lc.height,off=document.createElement('canvas'),ox=off.getContext('2d');
+let solver='lbm',mp2=null,pm={x:0,y:0},img=null;
+const notes={lbm:'Lattice Boltzmann, as in FluidX3D: the fluid is tracked as populations moving between neighbouring cells. Colour shows speed.',stam:'Stable fluids (Stam), as in Canvas Fluid Solver: dye and velocity are carried along, then a pressure step stops the fluid from compressing. Colour shows dye.',part:'Position-based particles, the family LiquidFun and the particle methods in SPlisHSPlasH belong to: particles push apart when they get too close. Gravity is on.'};
+function lpos(e){const r=lc.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height}}
+lc.onpointerdown=e=>{lc.setPointerCapture(e.pointerId);mp2=lpos(e);pm={x:0,y:0}};
+lc.onpointermove=e=>{if(!mp2)return;const q=lpos(e);pm={x:q.x-mp2.x,y:q.y-mp2.y};mp2=q};
+lc.onpointerup=lc.onpointercancel=()=>mp2=null;
+// Lattice Boltzmann (D2Q9)
+const L={w:128,h:72},cxs=[0,1,0,-1,0,1,-1,-1,1],cys=[0,0,1,0,-1,1,1,-1,-1],wt=[4/9,1/9,1/9,1/9,1/9,1/36,1/36,1/36,1/36],op=[0,3,4,1,2,7,8,5,6];
+let lf=new Float32Array(9*L.w*L.h),lft=new Float32Array(9*L.w*L.h);
+function lbmInit(){for(let i=0;i<L.w*L.h;i++)for(let k=0;k<9;k++)lf[i*9+k]=wt[k];
+for(let j=-9;j<=9;j++)for(let i=-9;i<=9;i++){const g=Math.exp(-(i*i+j*j)/30),i0=((36+j)*L.w+40+i)*9;for(let k=0;k<9;k++)lf[i0+k]+=wt[k]*3*cxs[k]*.09*g}}
+function lbmStep(){const w=L.w,h=L.h;
+if(mp2){const fx=Math.max(-.08,Math.min(.08,pm.x*4)),fy=Math.max(-.08,Math.min(.08,pm.y*4)),mx=mp2.x*w|0,my=mp2.y*h|0;
+for(let j=-4;j<=4;j++)for(let i=-4;i<=4;i++){const x=mx+i,y=my+j;if(x<1||y<1||x>w-2||y>h-2)continue;const g=Math.exp(-(i*i+j*j)/8),i0=(y*w+x)*9;for(let k=0;k<9;k++)lf[i0+k]+=wt[k]*3*(cxs[k]*fx+cys[k]*fy)*g}}
+for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(y*w+x)*9;let r=0,ux=0,uy=0;for(let k=0;k<9;k++){const v=lf[i+k];r+=v;ux+=v*cxs[k];uy+=v*cys[k]}ux/=r;uy/=r;const u2=1.5*(ux*ux+uy*uy);
+for(let k=0;k<9;k++){const cu=3*(cxs[k]*ux+cys[k]*uy),fe=wt[k]*r*(1+cu+.5*cu*cu-u2),fo=lf[i+k]+(fe-lf[i+k])/.55,nx=x+cxs[k],ny=y+cys[k];
+if(nx<0||ny<0||nx>=w||ny>=h)lft[i+op[k]]=fo;else lft[(ny*w+nx)*9+k]=fo}}
+const t=lf;lf=lft;lft=t}
+function paintLbm(){const n=L.w*L.h,d=imgL.data;for(let i=0;i<n;i++){let r=0,ux=0,uy=0;for(let k=0;k<9;k++){const v=lf[i*9+k];r+=v;ux+=v*cxs[k];uy+=v*cys[k]}const s=Math.min(1,Math.hypot(ux,uy)/r*9),o=i*4;d[o]=12+s*230;d[o+1]=45+s*195;d[o+2]=65+s*180;d[o+3]=255}oxL.putImageData(imgL,0,0)}
+// Stable fluids
+const T={w:96,h:54},tn=T.w*T.h;
+const su=new Float32Array(tn),sv=new Float32Array(tn),sd=new Float32Array(tn),su0=new Float32Array(tn),sv0=new Float32Array(tn),sd0=new Float32Array(tn),sp=new Float32Array(tn),sdv=new Float32Array(tn);
+function stamInit(){su.fill(0);sv.fill(0);for(let y=0;y<T.h;y++)for(let x=0;x<T.w;x++){const i=y*T.w+x;sd[i]=(Math.floor(x/8)%2)?.8:.05;su[i]=2*Math.exp(-((x-30)*(x-30)+(y-27)*(y-27))/60)}}
+function advect(q,q0,u,v){const w=T.w,h=T.h;for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const k=y*w+x;let px=Math.max(.5,Math.min(w-1.5,x-u[k])),py=Math.max(.5,Math.min(h-1.5,y-v[k]));const i=px|0,j=py|0,s=px-i,t=py-j;
+q[k]=(1-t)*((1-s)*q0[j*w+i]+s*q0[j*w+i+1])+t*((1-s)*q0[(j+1)*w+i]+s*q0[(j+1)*w+i+1])}}
+function stam(){const w=T.w,h=T.h;
+if(mp2){const mx=mp2.x*w|0,my=mp2.y*h|0;for(let j=-3;j<=3;j++)for(let i=-3;i<=3;i++){const x=mx+i,y=my+j;if(x<1||y<1||x>w-2||y>h-2)continue;const g=Math.exp(-(i*i+j*j)/4),k=y*w+x;su[k]+=pm.x*w*.5*g;sv[k]+=pm.y*w*.5*g;sd[k]=Math.min(1,sd[k]+.4*g)}}
+su0.set(su);sv0.set(sv);advect(su,su0,su0,sv0);advect(sv,sv0,su0,sv0);
+for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const k=y*w+x;sdv[k]=-.5*(su[k+1]-su[k-1]+sv[k+w]-sv[k-w]);sp[k]=0}
+for(let it=0;it<20;it++)for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const k=y*w+x;sp[k]=(sdv[k]+sp[k-1]+sp[k+1]+sp[k-w]+sp[k+w])/4}
+for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const k=y*w+x;su[k]-=.5*(sp[k+1]-sp[k-1]);sv[k]-=.5*(sp[k+w]-sp[k-w])}
+for(let x=0;x<w;x++){sv[x]=0;sv[(h-1)*w+x]=0}for(let y=0;y<h;y++){su[y*w]=0;su[y*w+w-1]=0}
+sd0.set(sd);advect(sd,sd0,su,sv);for(let k=0;k<tn;k++){su[k]*=.999;sv[k]*=.999;sd[k]*=.998}}
+function paintStam(){const d=imgS.data;for(let k=0;k<tn;k++){const s=Math.min(1,sd[k]),o=k*4;d[o]=12+s*200;d[o+1]=45+s*190;d[o+2]=65+s*170;d[o+3]=255}oxS.putImageData(imgS,0,0)}
+// Position-based particles
+const pp=[];
+function pInit(){pp.length=0;for(let i=0;i<500;i++){const x=80+(i%25)*9+Math.random(),y=LH-20-Math.floor(i/25)*9;pp.push({x,y,px:x,py:y,vx:0,vy:0})}}
+function part(dt){const R=13,g=700;
+for(const p of pp){p.vy+=g*dt;p.px=p.x;p.py=p.y;p.x+=p.vx*dt;p.y+=p.vy*dt;if(mp2){const dx=p.x-mp2.x*LW,dy=p.y-mp2.y*LH,d=Math.hypot(dx,dy);if(d<50){p.x+=pm.x*LW*(1-d/50)*.5;p.y+=pm.y*LH*(1-d/50)*.5}}}
+const cols=Math.ceil(LW/R)+1,grid=new Map();
+for(let it=0;it<2;it++){grid.clear();pp.forEach((p,i)=>{const k=(p.x/R|0)+(p.y/R|0)*cols;(grid.get(k)||grid.set(k,[]).get(k)).push(i)});
+for(let i=0;i<pp.length;i++){const a=pp[i],c0=a.x/R|0,r0=a.y/R|0;for(let oy=-1;oy<=1;oy++)for(let oxx=-1;oxx<=1;oxx++){const l=grid.get((c0+oxx)+(r0+oy)*cols);if(!l)continue;
+for(const j of l){if(j<=i)continue;const b=pp[j],dx=b.x-a.x,dy=b.y-a.y,d2=dx*dx+dy*dy;if(d2>=R*R||d2<1e-6)continue;const d=Math.sqrt(d2),m=(R-d)*.3/d;a.x-=dx*m;a.y-=dy*m;b.x+=dx*m;b.y+=dy*m;
+const rx=b.vx-a.vx,ry=b.vy-a.vy;a.vx+=rx*.02;a.vy+=ry*.02;b.vx-=rx*.02;b.vy-=ry*.02}}}}
+for(const p of pp){p.vx=(p.x-p.px)/dt;p.vy=(p.y-p.py)/dt;if(p.x<6){p.x=6;p.vx*=-.2}if(p.x>LW-6){p.x=LW-6;p.vx*=-.2}if(p.y>LH-6){p.y=LH-6;p.vy*=-.2}if(p.y<6){p.y=6;p.vy*=-.2}const s=Math.hypot(p.vx,p.vy);if(s>800){p.vx*=800/s;p.vy*=800/s}}}
+function setSolver(s){solver=s;document.querySelectorAll('#tabs [data-s]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===s));
+if(s==='lbm'){off.width=L.w;off.height=L.h;img=ox.createImageData(L.w,L.h);lbmInit()}
+else if(s==='stam'){off.width=T.w;off.height=T.h;img=ox.createImageData(T.w,T.h);stamInit()}
+else pInit();$('lnote').textContent=notes[s]}
+$('tabs').onclick=e=>{const b=e.target.closest('[data-s]');if(b){const s=b.dataset.s;layer[s]=!layer[s];b.setAttribute('aria-pressed',layer[s])}};
+$('lreset').onclick=()=>resetAll();
+function labFrame(){
+if(solver==='lbm'){lbmStep();lbmStep();paintLbm();lx.drawImage(off,0,0,LW,LH)}
+else if(solver==='stam'){stam();paintStam();lx.drawImage(off,0,0,LW,LH)}
+else{part(.008);part(.008);lx.fillStyle=css('--sim');lx.fillRect(0,0,LW,LH);lx.fillStyle=css('--deep');for(const p of pp){lx.beginPath();lx.arc(p.x,p.y,5,0,6.283);lx.fill()}}
+pm={x:pm.x*.6,y:pm.y*.6};requestAnimationFrame(labFrame)}
+const offL=document.createElement('canvas'),offS=document.createElement('canvas'),oxL=offL.getContext('2d'),oxS=offS.getContext('2d');
+offL.width=L.w;offL.height=L.h;offS.width=T.w;offS.height=T.h;
+const imgL=oxL.createImageData(L.w,L.h),imgS=oxS.createImageData(T.w,T.h),layer={lbm:true,stam:true,part:true};
+function resetAll(){lbmInit();stamInit();pInit()}
+function allFrame(){
+lx.globalAlpha=1;lx.fillStyle=css('--sim');lx.fillRect(0,0,LW,LH);
+for(const p of pp){const kx=Math.min(T.w-1,Math.max(0,p.x/LW*T.w|0)),ky=Math.min(T.h-1,Math.max(0,p.y/LH*T.h|0)),k=ky*T.w+kx;p.vx+=(su[k]*400-p.vx)*.03;p.vy+=(sv[k]*400-p.vy)*.03}
+lbmStep();lbmStep();stam();part(.008);part(.008);
+if(layer.lbm){paintLbm();lx.globalAlpha=.9;lx.drawImage(offL,0,0,LW,LH)}
+if(layer.stam){paintStam();lx.globalAlpha=layer.lbm?.45:.9;lx.drawImage(offS,0,0,LW,LH)}
+lx.globalAlpha=1;
+if(layer.part){lx.fillStyle=(layer.lbm||layer.stam)?'#e9fbff':css('--deep');for(const p of pp){lx.beginPath();lx.arc(p.x,p.y,5,0,6.283);lx.fill()}}
+pm={x:pm.x*.6,y:pm.y*.6};requestAnimationFrame(allFrame)}
+$('lnote').textContent='One simulation, three solvers: Lattice Boltzmann supplies the speed glow, stable fluids carries the dye, and the particles ride on the stable-fluid flow. Your drag stirs all of them.';
+resetAll();allFrame();
+// ---- Two more solvers
+function ptr(cv){const s={p:null,d:{x:0,y:0}};const pos=e=>{const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height}};
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);s.p=pos(e);s.d={x:0,y:0}};cv.onpointermove=e=>{if(!s.p)return;const q=pos(e);s.d={x:q.x-s.p.x,y:q.y-s.p.y};s.p=q};cv.onpointerup=cv.onpointercancel=()=>s.p=null;return s}
+// GPU stable fluids (WebGL2, fragment shaders, ping-pong textures)
+(function(){
+const c=$('gpu'),gl=c.getContext('webgl2');
+if(!gl||!gl.getExtension('EXT_color_buffer_float')){const m=document.createElement('p');m.textContent='The GPU solver needs WebGL2 with float render targets, which this browser does not offer.';m.style.padding='20px';c.replaceWith(m);return}
+const SW=192,SH=144,TX=[1/SW,1/SH],vs='#version 300 es\nlayout(location=0) in vec2 a;out vec2 uv;void main(){uv=a*.5+.5;gl_Position=vec4(a,0.,1.);}';
+gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+function prog(fs){const p=gl.createProgram();[[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,'#version 300 es\nprecision highp float;in vec2 uv;out vec4 o;'+fs]].forEach(([t,s])=>{const sh=gl.createShader(t);gl.shaderSource(sh,s);gl.compileShader(sh);gl.attachShader(p,sh)});gl.linkProgram(p);return p}
+const nb='float L=texture(P,uv-vec2(tx.x,0.)).x,R=texture(P,uv+vec2(tx.x,0.)).x,B=texture(P,uv-vec2(0.,tx.y)).x,T=texture(P,uv+vec2(0.,tx.y)).x;';
+const PR={
+splat:prog('uniform sampler2D T;uniform vec2 pt;uniform vec3 col;void main(){vec2 d=uv-pt;d.x*=1.333;o=vec4(texture(T,uv).rgb+col*exp(-dot(d,d)/.0006),1.);}'),
+adv:prog('uniform sampler2D V,S;uniform vec2 tx;uniform float dt,dis;void main(){o=dis*texture(S,uv-dt*texture(V,uv).xy*tx);}'),
+div:prog('uniform sampler2D V;uniform vec2 tx;void main(){float L=texture(V,uv-vec2(tx.x,0.)).x,R=texture(V,uv+vec2(tx.x,0.)).x,B=texture(V,uv-vec2(0.,tx.y)).y,T=texture(V,uv+vec2(0.,tx.y)).y;o=vec4(.5*(R-L+T-B),0.,0.,1.);}'),
+prs:prog('uniform sampler2D P,D;uniform vec2 tx;void main(){'+nb+'o=vec4((L+R+B+T-texture(D,uv).x)*.25,0.,0.,1.);}'),
+grd:prog('uniform sampler2D P,V;uniform vec2 tx;void main(){'+nb+'o=vec4(texture(V,uv).xy-.5*vec2(R-L,T-B),0.,1.);}'),
+scl:prog('uniform sampler2D S;uniform float k;void main(){o=texture(S,uv)*k;}'),
+shw:prog('uniform sampler2D S;void main(){o=vec4(vec3(.03,.1,.13)+(1.-exp(-texture(S,uv).rgb*1.6)),1.);}')};
+function tex(){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA16F,SW,SH,0,gl.RGBA,gl.HALF_FLOAT,null);
+[gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER].forEach(k=>gl.texParameteri(gl.TEXTURE_2D,k,gl.LINEAR));[gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T].forEach(k=>gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE));
+const f=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);return{t,f}}
+function dbl(){const o={r:tex(),w:tex(),swap(){[o.r,o.w]=[o.w,o.r]}};return o}
+function draw(p,fb,texs,fl){gl.useProgram(p);texs.forEach(([n,t],i)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,t);gl.uniform1i(gl.getUniformLocation(p,n),i)});
+for(const n in fl){const l=gl.getUniformLocation(p,n),v=fl[n];if(v.length===3)gl.uniform3f(l,v[0],v[1],v[2]);else if(v.length===2)gl.uniform2f(l,v[0],v[1]);else gl.uniform1f(l,v)}
+gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.viewport(0,0,fb?SW:c.width,fb?SH:c.height);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}
+const V=dbl(),Dy=dbl(),Pr=dbl(),Dv=tex(),Pg=ptr(c);let hue=0;
+function rgb(t){const h=.45+.25*t,f=n=>{const k=(n+h*12)%12;return .5-.5*Math.max(-1,Math.min(k-3,9-k,1))};return[f(0)*.6,f(8)*.6,f(4)*.6]}
+function splat(o,x,y,col){draw(PR.splat,o.w.f,[['T',o.r.t]],{pt:[x,y],col});o.swap()}
+for(let i=0;i<5;i++){const x=.2+Math.random()*.6,y=.2+Math.random()*.6;splat(V,x,y,[(Math.random()-.5)*600,(Math.random()-.5)*600,0]);splat(Dy,x,y,rgb(Math.random()))}
+function step(){
+if(Pg.p){splat(V,Pg.p.x,1-Pg.p.y,[Pg.d.x*SW*45,-Pg.d.y*SH*45,0]);hue=(hue+.01)%1;splat(Dy,Pg.p.x,1-Pg.p.y,rgb(hue))}
+draw(PR.adv,V.w.f,[['V',V.r.t],['S',V.r.t]],{tx:TX,dt:.016,dis:.999});V.swap();
+draw(PR.div,Dv.f,[['V',V.r.t]],{tx:TX});
+draw(PR.scl,Pr.w.f,[['S',Pr.r.t]],{k:.8});Pr.swap();
+for(let i=0;i<20;i++){draw(PR.prs,Pr.w.f,[['P',Pr.r.t],['D',Dv.t]],{tx:TX});Pr.swap()}
+draw(PR.grd,V.w.f,[['P',Pr.r.t],['V',V.r.t]],{tx:TX});V.swap();
+draw(PR.adv,Dy.w.f,[['V',V.r.t],['S',Dy.r.t]],{tx:TX,dt:.016,dis:.996});Dy.swap();
+draw(PR.shw,null,[['S',Dy.r.t]],{});
+Pg.d={x:Pg.d.x*.5,y:Pg.d.y*.5};requestAnimationFrame(step)}
+step();
+})();
+// MLS-MPM water (2D, CPU)
+(function(){
+const c=$('mpm'),x2=c.getContext('2d'),CW=c.width,CH=c.height,Pm=ptr(c);
+const NG=48,dx=1/NG,dt=5e-4,E=400,pv=(dx*.5)*(dx*.5),pms=pv,NP=1200,S=NG+3;
+const mx=new Float32Array(NP*9),gv=new Float32Array(S*S*3);
+for(let i=0;i<NP;i++){const k=i*9;mx[k]=.1+(i%40)*.0104+Math.random()*.002;mx[k+1]=.08+Math.floor(i/40)*.0104;mx[k+8]=1}
+function kern(p){const k=p*9,fxx=mx[k]*NG,fyy=mx[k+1]*NG,bx=Math.floor(fxx-.5),by=Math.floor(fyy-.5),fx=fxx-bx,fy=fyy-by;
+return{k,bx,by,fx,fy,wx:[.5*(1.5-fx)*(1.5-fx),.75-(fx-1)*(fx-1),.5*(fx-.5)*(fx-.5)],wy:[.5*(1.5-fy)*(1.5-fy),.75-(fy-1)*(fy-1),.5*(fy-.5)*(fy-.5)]}}
+function sub(){gv.fill(0);
+for(let p=0;p<NP;p++){const{k,bx,by,fx,fy,wx,wy}=kern(p),st=-dt*4*E*pv*(mx[k+8]-1)/(dx*dx),a00=st+pms*mx[k+4],a01=pms*mx[k+5],a10=pms*mx[k+6],a11=st+pms*mx[k+7];
+for(let i=0;i<3;i++)for(let j=0;j<3;j++){const w=wx[i]*wy[j],px=(i-fx)*dx,py=(j-fy)*dx,g=((bx+i)*S+by+j)*3;gv[g]+=w*pms;gv[g+1]+=w*(pms*mx[k+2]+a00*px+a01*py);gv[g+2]+=w*(pms*mx[k+3]+a10*px+a11*py)}}
+for(let i=0;i<S;i++)for(let j=0;j<S;j++){const g=(i*S+j)*3,m=gv[g];if(m>0){gv[g+1]/=m;gv[g+2]=gv[g+2]/m-dt*9.8;if(i<3&&gv[g+1]<0)gv[g+1]=0;if(i>NG-3&&gv[g+1]>0)gv[g+1]=0;if(j<3&&gv[g+2]<0)gv[g+2]=0;if(j>NG-3&&gv[g+2]>0)gv[g+2]=0}}
+for(let p=0;p<NP;p++){const{k,bx,by,fx,fy,wx,wy}=kern(p);let vx=0,vy=0,c00=0,c01=0,c10=0,c11=0;
+for(let i=0;i<3;i++)for(let j=0;j<3;j++){const w=wx[i]*wy[j],px=i-fx,py=j-fy,g=((bx+i)*S+by+j)*3,gx=gv[g+1],gy=gv[g+2],q=4*NG*w;vx+=w*gx;vy+=w*gy;c00+=q*gx*px;c01+=q*gx*py;c10+=q*gy*px;c11+=q*gy*py}
+mx[k+2]=vx;mx[k+3]=vy;mx[k]=Math.min(.95,Math.max(.05,mx[k]+dt*vx));mx[k+1]=Math.min(.95,Math.max(.05,mx[k+1]+dt*vy));
+mx[k+4]=c00;mx[k+5]=c01;mx[k+6]=c10;mx[k+7]=c11;mx[k+8]=Math.min(1.4,Math.max(.6,mx[k+8]*(1+dt*(c00+c11))))}}
+function frame(){
+if(Pm.p){const qx=Pm.p.x,qy=1-Pm.p.y;for(let p=0;p<NP;p++){const k=p*9,ddx=mx[k]-qx,ddy=mx[k+1]-qy,d2=ddx*ddx+ddy*ddy;if(d2<.006){const f=1-d2/.006;mx[k+2]+=Pm.d.x*300*f;mx[k+3]-=Pm.d.y*300*f}}Pm.d={x:Pm.d.x*.5,y:Pm.d.y*.5}}
+for(let i=0;i<20;i++)sub();
+x2.fillStyle=css('--sim');x2.fillRect(0,0,CW,CH);const a=css('--deep'),b=css('--wave');
+for(let p=0;p<NP;p++){const k=p*9;x2.fillStyle=Math.hypot(mx[k+2],mx[k+3])>1.2?b:a;x2.beginPath();x2.arc(mx[k]*CW,(1-mx[k+1])*CH,3.2,0,6.283);x2.fill()}
+requestAnimationFrame(frame)}
+frame();
+})();
+// ---- Solver-driven 3D water (heights from Lattice Boltzmann density, colour from stable-fluids dye)
+(function(){
+const c=$('mix');if(typeof THREE==='undefined'||!c)return;
+let rd;try{rd=new THREE.WebGLRenderer({canvas:c,antialias:true,alpha:true})}catch(e){c.style.display='none';return}
+const CW=c.width,CH=c.height,PW=10,PH=5.625,NX=L.w,NY=L.h;
+rd.setSize(CW,CH,false);rd.setPixelRatio(Math.min(devicePixelRatio,2));
+const sc=new THREE.Scene(),cam=new THREE.PerspectiveCamera(40,CW/CH,.1,100);
+sc.add(new THREE.AmbientLight(0xffffff,.6));const sun=new THREE.DirectionalLight(0xffffff,.9);sun.position.set(4,10,5);sc.add(sun);
+const geo=new THREE.PlaneGeometry(PW,PH,NX-1,NY-1),pos=geo.attributes.position,col=new Float32Array(NX*NY*3);geo.setAttribute('color',new THREE.BufferAttribute(col,3));
+const wm=new THREE.Mesh(geo,new THREE.MeshPhongMaterial({vertexColors:true,transparent:true,opacity:.88,shininess:90,specular:0xffffff,side:THREE.DoubleSide}));wm.rotation.x=-Math.PI/2;sc.add(wm);
+const body=new THREE.Mesh(new THREE.BoxGeometry(PW,2.6,PH),new THREE.MeshPhongMaterial({color:0x1d9bb5,transparent:true,opacity:.25}));body.position.y=-1.35;sc.add(body);
+const edges=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(PW,2.8,PH)),new THREE.LineBasicMaterial({color:0x0e5a6b}));edges.position.y=-1.3;sc.add(edges);
+const bx=new THREE.Mesh(new THREE.BoxGeometry(1,.6,1),new THREE.MeshPhongMaterial({color:0xd98b3a}));sc.add(bx);
+const hh=new Float32Array(NX*NY),B=[.1,.45,.6],Tn=[.85,.97,1],cs=[[-.5,-.5],[.5,-.5],[-.5,.5],[.5,.5]];
+let view=20*Math.PI/180,by=0,vy=0,ax=0,azr=0,wx=0,wz=0,bxp=1.5,bzp=.3,prev=null,down=false;
+const ray=new THREE.Raycaster(),m2=new THREE.Vector2();
+function hAt(x,z){const cc=Math.min(NX-1,Math.max(0,Math.round((x/PW+.5)*(NX-1)))),rr=Math.min(NY-1,Math.max(0,Math.round((z/PH+.5)*(NY-1))));return hh[rr*NX+cc]}
+function upd(e){const b=c.getBoundingClientRect();m2.set(((e.clientX-b.left)/b.width)*2-1,-((e.clientY-b.top)/b.height)*2+1);ray.setFromCamera(m2,cam);const q=ray.intersectObject(wm)[0];if(!q)return;const n={x:q.point.x/PW+.5,y:q.point.z/PH+.5};if(prev)pm={x:n.x-prev.x,y:n.y-prev.y};prev=n;mp2=n}
+c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);down=true;prev=null;pm={x:0,y:0};upd(e)};
+c.onpointermove=e=>{if(down)upd(e)};
+c.onpointerup=c.onpointercancel=()=>{down=false;mp2=null;prev=null};
+$('mview').oninput=e=>view=e.target.value*Math.PI/180;
+function frame(){
+const n=NX*NY,dt=1/60;
+for(let i=0;i<n;i++){let r=0;for(let k=0;k<9;k++)r+=lf[i*9+k];hh[i]=Math.max(-.7,Math.min(.7,(r-1)*14))}
+for(let i=0;i<n;i++){pos.setZ(i,hh[i]);const cc=i%NX,rr=(i/NX)|0,d=Math.min(1,sd[Math.min(T.h-1,(rr*T.h/NY)|0)*T.w+Math.min(T.w-1,(cc*T.w/NX)|0)]*.9),o=i*3;col[o]=B[0]+(Tn[0]-B[0])*d;col[o+1]=B[1]+(Tn[1]-B[1])*d;col[o+2]=B[2]+(Tn[2]-B[2])*d}
+pos.needsUpdate=true;geo.attributes.color.needsUpdate=true;geo.computeVertexNormals();
+let F=0,tx=0,tz=0;const wgt=60*.6*density/1000;
+for(const[ox,oz]of cs){const yc=by+ox*azr-oz*ax,d=Math.min(.6,Math.max(0,hAt(bxp+ox,bzp+oz)-(yc-.3))),fb=60*d;F+=fb-wgt;tz+=ox*fb;tx-=oz*fb}
+vy=(vy+F*dt)*.97;by+=vy*dt;if(by<-2.3){by=-2.3;vy=0}
+wz=(wz+tz*dt*1.2)*.94;wx=(wx+tx*dt*1.2)*.94;azr=Math.max(-.5,Math.min(.5,azr+wz*dt));ax=Math.max(-.5,Math.min(.5,ax+wx*dt));
+bxp=Math.max(-4.2,Math.min(4.2,bxp-(hAt(bxp+.6,bzp)-hAt(bxp-.6,bzp))*.02));bzp=Math.max(-2.1,Math.min(2.1,bzp-(hAt(bxp,bzp+.6)-hAt(bxp,bzp-.6))*.02));
+bx.position.set(bxp,by,bzp);bx.rotation.set(ax,0,azr);
+cam.position.set(Math.sin(view)*4,6.5,Math.cos(view)*11);cam.lookAt(0,-.3,0);
+rd.render(sc,cam);requestAnimationFrame(frame)}
+frame();
+})();
+// ---- Density (shared by tank and buoyancy demo)
+function setDen(d){density=d;$('den').value=d;$('den2').value=d;
+const t=d+' kg/m³';$('dn2').textContent=t;$('dnv').textContent=t;
+const f=Math.min(1,d/1000);$('blk').setAttribute('y',d>=1000?105:80-60*(1-f));
+$('bv').textContent=d>=1000?'Sinks: denser than water.':Math.round(f*100)+'% of the block sits below the surface.'}
+$('den').oninput=e=>setDen(+e.target.value);setDen(600);
+// ---- Pressure
+$('depth').oninput=()=>{const d=+$('depth').value;$('dv').textContent=d+' m';$('pv').textContent=(1+1000*9.81*d/101325).toFixed(1)+' atm'};
+$('depth').oninput();
+// ---- Wave
+const wc=$('wave'),wx=wc.getContext('2d');let lam=30;
+function wl(){lam=+$('wl').value;const c=Math.sqrt(9.81*lam/(2*Math.PI));$('wv').textContent=lam+' m → '+c.toFixed(1)+' m/s'}
+$('wl').oninput=wl;wl();
+function wdraw(t){const w=wc.width,h=wc.height,k=2*Math.PI/(lam*1.5+20),sp=Math.sqrt(lam)*.5;
+wx.clearRect(0,0,w,h);wx.beginPath();wx.moveTo(0,h);
+for(let x=0;x<=w;x+=4)wx.lineTo(x,h/2+Math.sin(x*k-t/1000*sp*2.2)*26);
+wx.lineTo(w,h);wx.closePath();wx.fillStyle=css('--wave');wx.globalAlpha=.6;wx.fill();wx.globalAlpha=1;requestAnimationFrame(wdraw)}
+requestAnimationFrame(wdraw);
+})();
+</script>
+</body>
+</html>
