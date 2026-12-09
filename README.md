@@ -28,21 +28,6 @@ The simulations approximate the incompressible **Navier–Stokes equations** usi
 3. **Diffuse:** Velocity smoothing via viscosity.
 4. **Project:** Pressure solve and gradient subtraction to enforce incompressibility (\(\nabla \cdot \mathbf{u} = 0\)).
 
-## 🚀 Getting Started
-
-Because this project runs directly in the browser using HTML5 Canvas / WebGL:
-
-1. Clone or download this repository.
-2. Serve the directory using any local static server (to avoid CORS restrictions if using ES modules or shaders):
-   ```bash
-   # Using Python
-   python -m http.server 8000
-
-   # Or using Node.js (npx)
-   npx serve .
-   ```
-3. Open `http://localhost:8000` in a modern web browser.
-
 ## 📚 Inspiration & References
 
 The Solver Lab compares and draws conceptual inspiration from several open-source fluid projects, including *SPlisHSPlasH*, *LiquidFun*, *FluidX3D*, *OpenFOAM*, *Canvas Fluid Solver*, *PavelDoGreat/WebGL-Fluid-Simulation*, *jeantimex/fluid*, and *matsuoka-601/Splash*.
