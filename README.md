@@ -28,21 +28,6 @@ The simulations approximate the incompressible **Navier–Stokes equations** usi
 3. **Diffuse:** Velocity smoothing via viscosity.
 4. **Project:** Pressure solve and gradient subtraction to enforce incompressibility (\(\nabla \cdot \mathbf{u} = 0\)).
 
-## 📁 Project Structure
-
-*(Update these filenames to match your repository)*
-
-```text
-├── index.html          # Main page layout, interactive controls, and educational content
-├── styles.css          # Styling and responsive layout for tanks and canvases
-└── js/
-    ├── main.js         # UI bindings, sliders, and animation loops
-    ├── waveTank3D.js   # 3D wave grid, droplet particles, and rigid-body buoyancy
-    ├── lbm.js          # 2D Lattice Boltzmann solver
-    ├── stableFluids.js # CPU & GPU Stable Fluids solvers
-    └── mlsMpm.js       # Material Point Method (MLS-MPM) hybrid solver
-```
-
 ## 🚀 Getting Started
 
 Because this project runs directly in the browser using HTML5 Canvas / WebGL:
